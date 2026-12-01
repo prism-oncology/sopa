@@ -4,6 +4,8 @@ import pandas as pd
 import pytest
 import spatialdata
 from anndata import AnnData
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import shortest_path
 from shapely import box
 from spatialdata.models import ShapesModel
 
@@ -57,6 +59,42 @@ def test_cells_to_groups(adata: AnnData):
 
     expected_2_0 = [0, 1, 2, 3]
     assert (df_distances.iloc[1] == np.array(expected_2_0)).all()
+
+
+def test_cells_to_groups_ignore_zeros():
+    # a - b - b - b - a - a    a (the last cell is not connected to the others)
+    cell_types = ["a", "b", "b", "b", "a", "a", "a"]
+    connectivities = np.zeros((7, 7))
+    connectivities[np.arange(5), np.arange(1, 6)] = 1
+    connectivities += connectivities.T
+
+    adata = AnnData(obs=pd.DataFrame({CT_KEY: cell_types}, index=[str(i) for i in range(7)]))
+    adata.obsp["spatial_connectivities"] = csr_matrix(connectivities)
+    adata.obsp["spatial_distances"] = csr_matrix(connectivities)
+
+    df_distances = cells_to_groups(adata, CT_KEY, ignore_zeros=True)
+
+    np.testing.assert_array_equal(df_distances["a"], [4, 1, 2, 1, 1, 1, np.nan])
+    np.testing.assert_array_equal(df_distances["b"], [1, 1, 1, 1, 1, 2, np.nan])
+
+
+def test_cells_to_groups_ignore_zeros_rare_group():
+    rng = np.random.default_rng(0)
+    cell_types = rng.choice(["rare", "medium", "common"], 500, p=[0.02, 0.1, 0.88])
+
+    adata = AnnData(obs=pd.DataFrame({CT_KEY: cell_types}, index=[str(i) for i in range(500)]))
+    adata.obsm["spatial"] = rng.random((500, 2)) * 1000
+    spatial_neighbors(adata, radius=[0, 100])
+
+    hops = shortest_path(adata.obsp["spatial_connectivities"], unweighted=True)
+    np.fill_diagonal(hops, np.inf)
+
+    df_distances = cells_to_groups(adata, CT_KEY, ignore_zeros=True)
+
+    for cell_type in ["rare", "medium", "common"]:
+        expected = hops[:, cell_types == cell_type].min(axis=1)
+        expected[np.isinf(expected)] = np.nan
+        np.testing.assert_array_equal(df_distances[cell_type], expected)
 
 
 def test_mean_distance(adata: AnnData):

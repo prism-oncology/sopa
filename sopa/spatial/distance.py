@@ -3,6 +3,8 @@ import logging
 import numpy as np
 import pandas as pd
 from anndata import AnnData
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import dijkstra
 from spatialdata import SpatialData
 from tqdm import tqdm
 
@@ -45,12 +47,7 @@ def cells_to_groups(
 
         distances = np.full(adata.n_obs, np.nan)
 
-        if not ignore_zeros:
-            distances[group_nodes] = 0
-            visited = set(group_nodes)
-        else:
-            visited = set()
-
+        visited = set(group_nodes)
         queue = group_nodes
         current_distance = 0
 
@@ -63,6 +60,9 @@ def cells_to_groups(
 
             current_distance += 1
 
+        if ignore_zeros:
+            distances[group_nodes] = _distances_to_closest_other(adata.obsp["spatial_connectivities"], group_nodes)
+
         distances_to_groups[group_id] = distances
 
     df_distances = pd.DataFrame(distances_to_groups, index=adata.obs_names)
@@ -70,6 +70,37 @@ def cells_to_groups(
     if key_added_prefix is None:
         return df_distances
     adata.obsm[f"{key_added_prefix}{group_key}"] = df_distances
+
+
+def _distances_to_closest_other(connectivities: csr_matrix, nodes: np.ndarray) -> np.ndarray:
+    """Compute the hop-distance between each node of `nodes` and the closest other node of `nodes`.
+
+    Every cell of the graph is assigned to its closest node. The shortest path from one node to another one has to
+    cross an edge between two cells assigned to different nodes, so we only need to look at these edges.
+
+    Args:
+        connectivities: Symmetric adjacency matrix of the graph
+        nodes: Indices of the nodes
+
+    Returns:
+        An array of distances, one per node. It is `nan` if no other node can be reached.
+    """
+    if len(nodes) == 0:
+        return np.array([])
+
+    hops, _, closest_node = dijkstra(
+        connectivities, indices=nodes, unweighted=True, return_predecessors=True, min_only=True
+    )
+
+    left, right = connectivities.nonzero()
+    is_border = closest_node[left] != closest_node[right]
+    left, right = left[is_border], right[is_border]
+
+    distances = np.full(len(hops), np.inf)
+    np.minimum.at(distances, closest_node[left], hops[left] + 1 + hops[right])
+    distances[np.isinf(distances)] = np.nan
+
+    return distances[nodes]
 
 
 def mean_distance(
