@@ -12,7 +12,7 @@ from spatialdata.models import Image2DModel
 
 import sopa
 from sopa.constants import SopaKeys
-from sopa.segmentation.methods.utils import _read_one_segmented_patch
+from sopa.segmentation.methods.utils import _read_all_segmented_patches
 from sopa.segmentation.stainings import _channels_average_within_mask
 
 
@@ -101,7 +101,8 @@ def test_tissue_segmentation_drop_threshold():
     assert len(sdata["region_of_interest"]) == 1
 
 
-def test_read_baysor_cell_stats(tmp_path):
+@pytest.mark.parametrize("n_patches", [1, 2])
+def test_read_baysor_cell_stats(tmp_path, caplog, n_patches: int):
     cells = ["cell_1", "cell_2"]
     adata = anndata.AnnData(np.ones((2, 3)), obs=pd.DataFrame({"CellID": [1, 2]}, index=cells))
     adata.write_h5ad(tmp_path / "segmentation_counts.h5ad")
@@ -114,7 +115,11 @@ def test_read_baysor_cell_stats(tmp_path):
     stats = pd.DataFrame({"cell": cells[::-1], "area": [90.0, 100.0], "avg_confidence": [0.5, 0.9]})
     stats.to_csv(tmp_path / "segmentation_cell_stats.csv", index=False)
 
-    _, adata = _read_one_segmented_patch(tmp_path)
+    _, adatas = _read_all_segmented_patches([tmp_path] * n_patches)
 
-    assert adata.obs[SopaKeys.ORIGINAL_AREA_OBS].tolist() == [100.0, 90.0]
-    assert adata.obs["avg_confidence"].tolist() == [0.9, 0.5]
+    if n_patches == 1:
+        assert adatas[0].obs[SopaKeys.ORIGINAL_AREA_OBS].tolist() == [100.0, 90.0]
+        assert adatas[0].obs["avg_confidence"].tolist() == [0.9, 0.5]
+    else:  # cells merged across patches would have no statistics
+        assert all("avg_confidence" not in adata.obs for adata in adatas)
+        assert "kept only with a single patch" in caplog.text
