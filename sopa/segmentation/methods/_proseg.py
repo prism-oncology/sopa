@@ -141,10 +141,13 @@ def _proseg_bins(
         "The bin table's X matrix must be in CSR format. E.g., you can run `adata.X = adata.X.tocsr()`"
     )
 
-    bins_shapes_key = sdata.get_annotated_regions(bins_table)
-    bins_shapes_key = bins_shapes_key[0] if isinstance(bins_shapes_key, list) else bins_shapes_key
-    bins_shapes = sdata[bins_shapes_key]
+    instance_key_column = sdata.get_instance_key_column(bins_table)
 
+    bins_shapes_keys = sdata.get_annotated_regions(bins_table)
+    assert len(bins_shapes_keys) == 1
+
+    bins_shapes_key = bins_shapes_keys[0]
+    bins_shapes = sdata[bins_shapes_key].loc[instance_key_column]
     assert "microns" in bins_shapes.attrs["transform"], "`microns` coordinate system is needed for the shapes"
 
     centroid_microns = spatialdata.transform(bins_shapes, to_coordinate_system="microns").centroid
@@ -154,8 +157,6 @@ def _proseg_bins(
 
     sjoin = sdata[bins_shapes_key].sjoin(prior_aligned.reset_index(drop=True))
     sjoin = sjoin[~sjoin.index.duplicated()]
-
-    instance_key_column = sdata.get_instance_key_column(bins_table)
     sjoin.index = sjoin.index.map(pd.Series(instance_key_column.index, index=instance_key_column.values))
 
     bins_table.obs[SopaKeys.SOPA_PRIOR] = 0
