@@ -168,7 +168,12 @@ class StainingSegmentation:
             A list of cells represented as `shapely` polygons
         """
         patch_dirs = patch_dir if isinstance(patch_dir, list) else [patch_dir]
-        files = [f for patch_dir in patch_dirs for f in Path(patch_dir).iterdir() if f.suffix == ".parquet"]
+        files = [
+            f
+            for patch_dir in patch_dirs
+            for f in sorted(Path(patch_dir).iterdir(), key=_patch_sort_key)
+            if f.suffix == ".parquet"
+        ]
 
         cells = pd.concat([gpd.read_parquet(file) for file in files]).reset_index(drop=True)
 
@@ -193,6 +198,11 @@ class StainingSegmentation:
         add_spatial_element(sdata, key_added, cells)
 
         log.info(f"Added {len(cells)} cell boundaries in sdata['{key_added}']")
+
+
+def _patch_sort_key(path: Path) -> tuple[int, str]:
+    """Sort `<patch_index>.parquet` files by patch index, so that reading the patches does not depend on the filesystem order"""
+    return (int(path.stem), path.name) if path.stem.isdigit() else (-1, path.name)
 
 
 def _patches_scale(sdata: SpatialData) -> str:
