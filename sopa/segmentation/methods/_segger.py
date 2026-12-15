@@ -89,20 +89,11 @@ def _prepare_inputs(
 ) -> tuple[pd.DataFrame, gpd.GeoDataFrame]:
     feature_key = get_feature_key(sdata[points_key], raise_error=True)
 
-    usecols = {"x", "y", feature_key, SopaKeys.SOPA_PRIOR, "cell_id", "overlaps_nucleus", "CellComp"}
+    usecols = {"x", "y", feature_key, SopaKeys.SOPA_PRIOR, "overlaps_nucleus", "CellComp"}
     header = pd.read_csv(patch_dir / "transcripts.csv", nrows=0).columns
     transcripts = pd.read_csv(patch_dir / "transcripts.csv", usecols=list(usecols & set(header)))
 
-    if SopaKeys.SOPA_PRIOR in transcripts.columns:
-        transcripts = transcripts.drop(columns=["cell_id"], errors="ignore")
-        transcripts = transcripts.rename(columns={SopaKeys.SOPA_PRIOR: "cell_id"})
-
-    if feature_key != "feature_name":
-        transcripts = transcripts.rename(columns={feature_key: "feature_name"})
-
-    assert "cell_id" in transcripts.columns, (
-        "Transcripts must have a cell_id column (from prior segmentation via `sopa.make_transcript_patches`)."
-    )
+    transcripts = transcripts.rename(columns={SopaKeys.SOPA_PRIOR: "cell_id", feature_key: "feature_name"})
 
     transcripts["cell_id"] = transcripts["cell_id"].astype(str)
 
