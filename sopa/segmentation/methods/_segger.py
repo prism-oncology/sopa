@@ -23,6 +23,9 @@ from .utils import _check_transcript_patches
 
 log = logging.getLogger(__name__)
 
+SEGGER_CELL_ID = "cell_id"
+SEGGER_FEATURE_NAME = "feature_name"
+
 
 def segger(
     sdata: SpatialData,
@@ -93,14 +96,14 @@ def _prepare_inputs(
     header = pd.read_csv(patch_dir / "transcripts.csv", nrows=0).columns
     transcripts = pd.read_csv(patch_dir / "transcripts.csv", usecols=list(usecols & set(header)))
 
-    transcripts = transcripts.rename(columns={SopaKeys.SOPA_PRIOR: "cell_id", feature_key: "feature_name"})
+    transcripts = transcripts.rename(columns={SopaKeys.SOPA_PRIOR: SEGGER_CELL_ID, feature_key: SEGGER_FEATURE_NAME})
 
-    transcripts["cell_id"] = transcripts["cell_id"].astype(str)
+    transcripts[SEGGER_CELL_ID] = transcripts[SEGGER_CELL_ID].astype(str)
 
     prior_shapes = to_intrinsic(sdata, prior_shapes_key, points_key)
 
     boundaries = gpd.GeoDataFrame({
-        "cell_id": [str(i + 1) for i in range(len(prior_shapes))],
+        SEGGER_CELL_ID: [str(i + 1) for i in range(len(prior_shapes))],
         "boundary_type": "cell",
         "geometry": prior_shapes.geometry.values,
     })
@@ -167,8 +170,8 @@ def _read_segger(
     if None in adata.layers:
         del adata.layers[None]
 
-    if "cell_id" in geo_df.columns and geo_df.index.name != "cell_id":
-        geo_df = geo_df.set_index("cell_id")
+    if SEGGER_CELL_ID in geo_df.columns and geo_df.index.name != SEGGER_CELL_ID:
+        geo_df = geo_df.set_index(SEGGER_CELL_ID)
 
     common_ids = adata.obs_names.intersection(geo_df.index)
     adata = adata[common_ids].copy()
