@@ -438,10 +438,6 @@ def proseg(
 @app_segmentation.command()
 def segger(
     sdata_path: str = typer.Argument(help=SDATA_HELPER),
-    prior_shapes_key: str | None = typer.Option(
-        None,
-        help="Key of `sdata` containing the prior cell boundaries. Inferred from transcript patches by default.",
-    ),
     kwargs: str = typer.Option(
         {},
         callback=ast.literal_eval,
@@ -454,7 +450,7 @@ def segger(
 
     sdata = read_zarr_standardized(sdata_path)
 
-    segger(sdata, prior_shapes_key=prior_shapes_key, **kwargs)
+    segger(sdata, **kwargs)
 
     _log_whether_to_resolve(None)
 
