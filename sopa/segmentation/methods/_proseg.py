@@ -96,14 +96,11 @@ def proseg(
 def _proseg_points(
     sdata: SpatialData, delete_cache: bool, command_line_suffix: str, infer_presets: bool, key_added: str
 ):
-    _check_transcript_patches(sdata, with_prior=True)
+    _check_transcript_patches(sdata, with_prior=True, single_patch=True)
 
     points_key = sdata[SopaKeys.TRANSCRIPTS_PATCHES][SopaKeys.POINTS_KEY].iloc[0]
 
     patches_dirs = get_transcripts_patches_dirs(sdata)
-    assert len(patches_dirs) == 1, (
-        "Proseg is fast enough to work on a single patch. Re-run `sopa.make_transcript_patches` with `patch_width=None` and a `prior_shapes_key`."
-    )
     patch_dir = Path(patches_dirs[0])
 
     proseg_command = _get_proseg_points_command(sdata, points_key, command_line_suffix, infer_presets)

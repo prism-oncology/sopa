@@ -184,7 +184,7 @@ def _resolve_patches(
     return cells_resolved, cells_indices, new_ids
 
 
-def _check_transcript_patches(sdata: SpatialData, with_prior: bool = False):
+def _check_transcript_patches(sdata: SpatialData, with_prior: bool = False, single_patch: bool = False):
     assert SopaKeys.TRANSCRIPTS_PATCHES in sdata.shapes, (
         "Transcript patches not found in the SpatialData object. Run `sopa.make_transcript_patches(...)` first."
     )
@@ -197,6 +197,12 @@ def _check_transcript_patches(sdata: SpatialData, with_prior: bool = False):
         "You must re-run `sopa.make_transcript_patches`. "
         "Next time, use `delete_cache=False` during the segmentation to keep the cache."
     )
+
+    if single_patch:
+        assert len(directories) == 1, (
+            "This method requires a single transcript patch. "
+            "Re-run `sopa.make_transcript_patches` with `patch_width=None` and a `prior_shapes_key`."
+        )
 
     if with_prior:
         assert SopaKeys.PRIOR_SHAPES_KEY in sdata[SopaKeys.TRANSCRIPTS_PATCHES].columns, (
