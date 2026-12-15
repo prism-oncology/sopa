@@ -49,14 +49,11 @@ def segger(
         key_added: Name of the shapes element to be added to `sdata.shapes`.
         **kwargs: Additional keyword arguments passed to `segger.segment()` (e.g. `n_epochs`).
     """
-    _check_transcript_patches(sdata, with_prior=True)
+    _check_transcript_patches(sdata, with_prior=True, single_patch=True)
 
     points_key = sdata[SopaKeys.TRANSCRIPTS_PATCHES][SopaKeys.POINTS_KEY].iloc[0]
 
     patches_dirs = get_transcripts_patches_dirs(sdata)
-    assert len(patches_dirs) == 1, (
-        "Segger works on a single patch. Re-run `sopa.make_transcript_patches` with `patch_width=None` and a `prior_shapes_key`."
-    )
     patch_dir = Path(patches_dirs[0])
 
     prior_shapes_key = sdata[SopaKeys.TRANSCRIPTS_PATCHES][SopaKeys.PRIOR_SHAPES_KEY].iloc[0]
