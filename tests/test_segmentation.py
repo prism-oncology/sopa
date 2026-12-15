@@ -111,7 +111,7 @@ def test_read_baysor_cell_stats(tmp_path, caplog, n_patches: int):
     geometries = [{"cell": c, "type": "Polygon", "coordinates": [s]} for c, s in zip(cells, squares, strict=True)]
     (tmp_path / "segmentation_polygons_2d.json").write_text(json.dumps({"geometries": geometries}))
 
-    # Baysor >= 0.7 writes the cell statistics to this file only; its rows need not follow the loom's order
+    # Baysor >= 0.8 writes the cell statistics to this file only; its rows need not follow the loom's order
     stats = pd.DataFrame({"cell": cells[::-1], "area": [90.0, 100.0], "avg_confidence": [0.5, 0.9]})
     stats.to_csv(tmp_path / "segmentation_cell_stats.csv", index=False)
 
