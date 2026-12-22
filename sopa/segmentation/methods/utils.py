@@ -92,7 +92,7 @@ def resolve(
 
 
 def _read_one_segmented_patch(
-    directory: str, min_area: float = 0, min_vertices: int = 4
+    directory: str, min_area: float = 0, min_vertices: int = 4, store_cell_stats: bool = True
 ) -> tuple[list[Polygon], AnnData]:
     directory: Path = Path(directory)
     id_as_string, polygon_file = _find_polygon_file(directory)
@@ -102,6 +102,12 @@ def _read_one_segmented_patch(
         adata = anndata.io.read_loom(directory / "segmentation_counts.loom", obs_names="Name", var_names="Name")
     else:
         adata = anndata.io.read_h5ad(directory / "segmentation_counts.h5ad")
+
+    stats_file = directory / "segmentation_cell_stats.csv"
+    if store_cell_stats and stats_file.exists():  # Baysor >= 0.8 writes the cell statistics only here, not in the loom
+        stats = pd.read_csv(stats_file, index_col="cell")
+        stats.index = stats.index.astype(str)
+        adata.obs = adata.obs.join(stats[stats.columns.difference(adata.obs.columns)])
 
     adata.obs.rename(columns={"area": SopaKeys.ORIGINAL_AREA_OBS}, inplace=True)
 
@@ -147,8 +153,12 @@ def _read_all_segmented_patches(
     patches_dirs: list[str],
     min_area: float = 0,
 ) -> tuple[list[list[Polygon]], list[AnnData]]:
+    store_cell_stats = len(patches_dirs) == 1  # cells merged across patches would have no statistics
+    if not store_cell_stats and any((Path(path) / "segmentation_cell_stats.csv").exists() for path in patches_dirs):
+        log.warning("Baysor's cell statistics are kept only with a single patch, so they are left out")
+
     outs = [
-        _read_one_segmented_patch(path, min_area)
+        _read_one_segmented_patch(path, min_area, store_cell_stats=store_cell_stats)
         for path in tqdm(patches_dirs, desc="Reading transcript-segmentation outputs")
     ]
 
