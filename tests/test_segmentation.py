@@ -101,6 +101,29 @@ def test_tissue_segmentation_drop_threshold():
     assert len(sdata["region_of_interest"]) == 1
 
 
+def test_read_patches_cells_is_ordered_by_patch_index(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    import geopandas as gpd
+    from shapely.geometry import box
+
+    from sopa.segmentation import StainingSegmentation
+
+    n_patches = 12
+    for patch_index in range(n_patches):
+        gpd.GeoDataFrame(geometry=[box(patch_index, 0, patch_index + 1, 1)]).to_parquet(
+            tmp_path / f"{patch_index}.parquet"
+        )
+
+    # the order of `iterdir` is arbitrary and filesystem-dependent: make it the reverse of the patch order
+    iterdir = Path.iterdir
+    monkeypatch.setattr(Path, "iterdir", lambda self: iter(sorted(iterdir(self), key=lambda p: p.name, reverse=True)))
+
+    cells = StainingSegmentation.read_patches_cells(str(tmp_path))
+
+    assert [geometry.bounds[0] for geometry in cells.geometry] == list(range(n_patches))
+
+
 @pytest.mark.parametrize("n_patches", [1, 2])
 def test_read_baysor_cell_stats(tmp_path, caplog, n_patches: int):
     cells = ["cell_1", "cell_2"]
