@@ -61,12 +61,12 @@ class OnDiskTranscriptPatches(Patches2D):
     def write(self):
         from dask.diagnostics import ProgressBar
 
-        self.assign_prior_segmentation()
-
         # TODO: remove once https://github.com/kharchenkolab/Baysor/issues/189 is fixed
         drop = {"transcript_id"} & set(self.points.columns)
         if drop:
             self.points = self.points.drop(columns=list(drop))
+
+        self.assign_prior_segmentation()
 
         self.setup_patches_directory()
 
