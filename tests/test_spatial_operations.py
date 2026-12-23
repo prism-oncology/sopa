@@ -65,30 +65,15 @@ def test_mean_distance(adata: AnnData):
     expected_a = [0, 5 / 3, 5 / 3, 10 / 3]
     assert (df_pairwise_distances.iloc[0] == expected_a).all()
 
-    assert (
-        (
-            mean_distance(adata, CT_KEY, NICHE_KEY, ignore_zeros=True)
-            >= mean_distance(adata, CT_KEY, NICHE_KEY, ignore_zeros=False)
-        )
-        .all()
-        .all()
-    )
-
 
 def test_mean_distance_corrected(adata: AnnData):
-    assert _random_distance_likelihood(0.5, ignore_zeros=True) > _random_distance_likelihood(0.5, ignore_zeros=False)
+    assert _random_distance_likelihood(0.2) > _random_distance_likelihood(0.3)
 
     diff = mean_distance(adata, group_key=CT_KEY, correction=False) - mean_distance(
         adata, group_key=CT_KEY, correction=True
     )
 
     assert (diff.values[np.diag_indices_from(diff)] == 0).all()
-
-    diff = mean_distance(adata, group_key=CT_KEY, correction=False, ignore_zeros=True) - mean_distance(
-        adata, group_key=CT_KEY, correction=True, ignore_zeros=True
-    )
-
-    assert (diff.std(0) < 1e-6).all()
 
     diff = mean_distance(adata, group_key=NICHE_KEY, target_group_key=CT_KEY, correction=False) - mean_distance(
         adata, group_key=NICHE_KEY, target_group_key=CT_KEY, correction=True

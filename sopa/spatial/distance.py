@@ -24,11 +24,14 @@ def cells_to_groups(
         adata: An `AnnData` object, or a `SpatialData object`
         group_key: Key of `adata.obs` containing the groups
         key_added_prefix: Prefix to the key added in `adata.obsm`. If `None`, will return the `DataFrame` instead of saving it.
-        ignore_zeros: If `True`, a cell distance to its own group is not 0, but the distance to the closest other cell of the same group.
+        ignore_zeros: Deprecated argument.
 
     Returns:
         A `Dataframe` of shape `n_obs * n_groups`, or `None` if `key_added_prefix` was provided (in this case, the dataframe is saved in `"{key_added_prefix}{group_key}"`)
     """
+    if ignore_zeros:
+        raise ValueError("The `ignore_zeros` argument is deprecated and will be removed in future versions.")
+
     if isinstance(adata, SpatialData):
         adata = adata.tables[SopaKeys.TABLE]
 
@@ -45,11 +48,8 @@ def cells_to_groups(
 
         distances = np.full(adata.n_obs, np.nan)
 
-        if not ignore_zeros:
-            distances[group_nodes] = 0
-            visited = set(group_nodes)
-        else:
-            visited = set()
+        distances[group_nodes] = 0
+        visited = set(group_nodes)
 
         queue = group_nodes
         current_distance = 0
@@ -92,7 +92,7 @@ def mean_distance(
         adata: An `AnnData` object, or a `SpatialData object`
         group_key: Key of `adata.obs` containing the groups
         target_group_key: Key of `adata.obs` containing the target groups (by default, uses `group_key`)
-        ignore_zeros: If `True`, a cell distance to its own group is not 0, but the distance to the closest other cell of the same group.
+        ignore_zeros: Deprecated argument.
         correction: If `True`, the computed distance is corrected by subtracting the expected distance under a null model where target labels are randomly distributed on a grid. This correction accounts for uneven label representation, which could otherwise deflate distances to more abundant target cell types.
         relative_change: Only used if `correction` is `True`. If `True`, the correction is applied as a relative change, i.e. the distance difference is also divided by the expected distance under the null model defined previously.
 
@@ -106,9 +106,6 @@ def mean_distance(
 
     df_distances = cells_to_groups(adata, target_group_key, None, ignore_zeros=ignore_zeros)
 
-    if ignore_zeros:
-        df_distances.replace(0, np.nan, inplace=True)
-
     df_distances[group_key] = adata.obs[group_key]
     df_distances = df_distances.groupby(group_key, observed=False).mean()
     df_distances.columns.name = target_group_key
@@ -116,14 +113,13 @@ def mean_distance(
     if correction:
         log.info("Correcting the distances is still experimental, don't hesitate to report issues or feedback")
         proportions = adata.obs[target_group_key].value_counts(normalize=True)
-        likelihood = proportions.map(lambda p: _random_distance_likelihood(p, ignore_zeros))
+        likelihood = proportions.map(_random_distance_likelihood)
 
         df_distances -= likelihood
         if relative_change:
             df_distances /= likelihood
 
-        if (not ignore_zeros) and (group_key == target_group_key):
-            # distance to cell to same group is 0, we don't correct it
+        if group_key == target_group_key:  # distance to cell to same group is 0, we don't correct it
             values = df_distances.to_numpy(copy=True)
             np.fill_diagonal(values, 0)
             df_distances.iloc[:, :] = values
@@ -131,19 +127,16 @@ def mean_distance(
     return df_distances
 
 
-def _random_distance_likelihood(proportion: float, ignore_zeros: bool, n_max: int = 30) -> float:
+def _random_distance_likelihood(proportion: float, n_max: int = 40) -> float:
     """Compute the expected minimum between between a random cell and a cell-label with a given proportion of cells.
 
     It assumes cells are arranged in a grid, and the distance is the number of hops between two cells.
 
-    E(D) = sum_{d=1}^{inf} d * ((1 - p)^{4*d(d-1)} - (1 - p)^{4*d(d+1)})
+    E(D) = sum_{d=0}^{inf} (1 - p)^{2d(d+1)})
     """
-    distances = np.arange(1, n_max)
+    distances = np.arange(n_max)
 
-    left = 4 * distances * (distances - 1) + int(not ignore_zeros)
-    right = 4 * distances * (distances + 1) + int(not ignore_zeros)
-
-    return (distances * ((1 - proportion) ** left - (1 - proportion) ** right)).sum()
+    return ((1 - proportion) ** (2 * distances * (distances + 1))).sum()
 
 
 def prepare_network(
