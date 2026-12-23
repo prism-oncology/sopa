@@ -1,0 +1,176 @@
+import logging
+from pathlib import Path
+
+import anndata
+import geopandas as gpd
+import pandas as pd
+from anndata import AnnData
+from spatialdata import SpatialData
+from spatialdata.models import ShapesModel
+from spatialdata.transformations import BaseTransformation
+
+from ...aggregation.table import add_parsed_table
+from ...constants import SopaKeys
+from ...utils import (
+    copy_transformations,
+    delete_transcripts_patches_dirs,
+    get_feature_key,
+    get_transcripts_patches_dirs,
+    set_boundaries_attrs,
+    to_intrinsic,
+)
+from .utils import _check_transcript_patches
+
+log = logging.getLogger(__name__)
+
+SEGGER_CELL_ID = "cell_id"
+SEGGER_FEATURE_NAME = "feature_name"
+
+
+def segger(
+    sdata: SpatialData,
+    delete_cache: bool = True,
+    key_added: str = SopaKeys.SEGGER_BOUNDARIES,
+    **kwargs,
+):
+    """Run [segger](https://github.com/dpeerlab/segger) segmentation on a SpatialData object, and add the corresponding cell boundaries and `AnnData` table with counts.
+
+    !!! warning "Segger installation"
+        Make sure to install segger (`pip install 'sopa[segger]'` or `pip install segger`).
+        Segger requires CUDA and a compatible GPU.
+
+    !!! info "Segger usage"
+        Segger runs on the full dataset (a single transcript patch). Run
+        [`sopa.make_transcript_patches`](../patches/#sopa.make_transcript_patches) with `patch_width=None`
+        and a `prior_shapes_key` before running segger.
+
+        Aggregation is not necessary after running segger (but can be useful if you want e.g. channel aggregation).
+
+    Args:
+        sdata: A `SpatialData` object.
+        delete_cache: Whether to delete the cache after segmentation.
+        key_added: Name of the shapes element to be added to `sdata.shapes`.
+        **kwargs: Additional keyword arguments passed to `segger.segment()` (e.g. `n_epochs`).
+    """
+    _check_transcript_patches(sdata, with_prior=True, single_patch=True)
+
+    points_key = sdata[SopaKeys.TRANSCRIPTS_PATCHES][SopaKeys.POINTS_KEY].iloc[0]
+
+    patches_dirs = get_transcripts_patches_dirs(sdata)
+    patch_dir = Path(patches_dirs[0])
+
+    prior_shapes_key = sdata[SopaKeys.TRANSCRIPTS_PATCHES][SopaKeys.PRIOR_SHAPES_KEY].iloc[0]
+
+    transcripts, boundaries = _prepare_inputs(sdata, patch_dir, points_key, prior_shapes_key)
+
+    output_dir = patch_dir / "segger_output"
+    output_dir.mkdir(exist_ok=True)
+
+    try:
+        _run_segger(transcripts, boundaries, str(output_dir), **kwargs)
+        adata, geo_df = _read_segger(str(output_dir), copy_transformations(sdata[points_key]))
+    finally:
+        import shutil
+
+        shutil.rmtree(output_dir, ignore_errors=True)
+
+    add_parsed_table(sdata, adata, geo_df, key_added, SopaKeys.TABLE)
+
+    set_boundaries_attrs(sdata, key_added)
+
+    if delete_cache:
+        delete_transcripts_patches_dirs(sdata)
+
+    log.info(f"Segger table and boundaries added to sdata['{key_added}'] ({len(geo_df)} cells).")
+
+
+def _prepare_inputs(
+    sdata: SpatialData,
+    patch_dir: Path,
+    points_key: str,
+    prior_shapes_key: str,
+) -> tuple[pd.DataFrame, gpd.GeoDataFrame]:
+    feature_key = get_feature_key(sdata[points_key], raise_error=True)
+
+    usecols = {"x", "y", feature_key, SopaKeys.SOPA_PRIOR, "overlaps_nucleus", "CellComp"}
+    header = pd.read_csv(patch_dir / "transcripts.csv", nrows=0).columns
+    transcripts = pd.read_csv(patch_dir / "transcripts.csv", usecols=list(usecols & set(header)))
+
+    transcripts = transcripts.rename(columns={SopaKeys.SOPA_PRIOR: SEGGER_CELL_ID, feature_key: SEGGER_FEATURE_NAME})
+
+    transcripts[SEGGER_CELL_ID] = transcripts[SEGGER_CELL_ID].astype(str)
+
+    boundaries = to_intrinsic(sdata, prior_shapes_key, points_key)
+    boundaries[SEGGER_CELL_ID] = [str(i + 1) for i in range(len(boundaries))]
+    boundaries["boundary_type"] = "cell"
+
+    has_nucleus = "overlaps_nucleus" in transcripts.columns or "CellComp" in transcripts.columns
+    if not has_nucleus:
+        log.warning(
+            "No nucleus information found in transcripts. "
+            "Segger will use cell-level segmentation only (segmentation_graph_mode='cell')."
+        )
+
+    return transcripts, boundaries
+
+
+def _run_segger(
+    transcripts: pd.DataFrame,
+    boundaries: gpd.GeoDataFrame,
+    output_directory: str,
+    **kwargs,
+):
+    try:
+        import segger
+    except ModuleNotFoundError:
+        raise ModuleNotFoundError(
+            "Install segger (`pip install 'sopa[segger]'` or `pip install segger`) for this method to work."
+        )
+
+    try:
+        from rmm.mr import CudaMemoryResource, get_current_device_resource
+
+        is_default = isinstance(get_current_device_resource(), CudaMemoryResource)
+    except Exception:
+        is_default = True
+
+    if is_default:
+        segger.configure_memory()
+
+    assert "export" not in kwargs, "`export` is set by sopa (anndata + boundaries) and can't be overridden."
+
+    segger.segment(
+        export=["anndata", "boundaries"],
+        output_directory=output_directory,
+        transcripts=transcripts,
+        boundaries=boundaries,
+        **kwargs,
+    )
+
+
+def _read_segger(
+    output_directory: str,
+    transformations: dict[str, BaseTransformation],
+) -> tuple[AnnData, gpd.GeoDataFrame]:
+    export_dir = Path(output_directory) / "export"
+
+    adata_path = export_dir / "adata.h5ad"
+    assert adata_path.exists(), f"Segger output not found at {adata_path}"
+
+    boundaries_path = export_dir / "cell_boundaries.parquet"
+    assert boundaries_path.exists(), f"Segger boundaries not found at {boundaries_path}"
+
+    adata = anndata.read_h5ad(adata_path)
+    geo_df = gpd.read_parquet(boundaries_path)
+
+    if SEGGER_CELL_ID in geo_df.columns and geo_df.index.name != SEGGER_CELL_ID:
+        geo_df = geo_df.set_index(SEGGER_CELL_ID)
+
+    common_ids = adata.obs_names.intersection(geo_df.index)
+    adata = adata[common_ids].copy()
+    geo_df = geo_df.loc[common_ids]
+
+    geo_df.crs = None
+    geo_df = ShapesModel.parse(geo_df, transformations=transformations)
+
+    return adata, geo_df
