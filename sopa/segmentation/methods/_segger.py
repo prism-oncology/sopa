@@ -100,13 +100,9 @@ def _prepare_inputs(
 
     transcripts[SEGGER_CELL_ID] = transcripts[SEGGER_CELL_ID].astype(str)
 
-    prior_shapes = to_intrinsic(sdata, prior_shapes_key, points_key)
-
-    boundaries = gpd.GeoDataFrame({
-        SEGGER_CELL_ID: [str(i + 1) for i in range(len(prior_shapes))],
-        "boundary_type": "cell",
-        "geometry": prior_shapes.geometry.values,
-    })
+    boundaries = to_intrinsic(sdata, prior_shapes_key, points_key)
+    boundaries[SEGGER_CELL_ID] = [str(i + 1) for i in range(len(boundaries))]
+    boundaries["boundary_type"] = "cell"
 
     has_nucleus = "overlaps_nucleus" in transcripts.columns or "CellComp" in transcripts.columns
     if not has_nucleus:
