@@ -167,9 +167,6 @@ def _read_segger(
     adata = anndata.read_h5ad(adata_path)
     geo_df = gpd.read_parquet(boundaries_path)
 
-    if None in adata.layers:
-        del adata.layers[None]
-
     if SEGGER_CELL_ID in geo_df.columns and geo_df.index.name != SEGGER_CELL_ID:
         geo_df = geo_df.set_index(SEGGER_CELL_ID)
 
