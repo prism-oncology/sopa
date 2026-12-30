@@ -7,6 +7,7 @@ from shapely import MultiPolygon, Point, Polygon, box
 
 from sopa.aggregation.channels import _aggregate_channels_aligned
 from sopa.shapes import ensure_polygon, expand_radius, remove_overlap, to_valid_polygons
+from sopa.shapes.expand import voronoi_frames
 
 gdf_squares = gpd.GeoDataFrame(
     {"color": [0, 1, 2, 3, 4]},
@@ -40,6 +41,17 @@ def test_remove_overlap():
         res.geometry = res.geometry.buffer(-1e-3)
 
         assert len(gpd.sjoin(res, res)) == len(res)
+
+
+def test_voronoi_frames_clipped_cells():
+    # for these circles, GEOS returns the complement of some clipped cells (libgeos/geos#1040)
+    circles = gpd.GeoSeries([Point(0, 1).buffer(1), Point(0, 4).buffer(1)])
+
+    res = voronoi_frames(circles)
+
+    # each circle should get its own half of the bounding box
+    for cell, expected in zip(res, [box(-1, 0, 1, 2.5), box(-1, 2.5, 1, 5)], strict=True):
+        assert cell.symmetric_difference(expected).area < 1e-3
 
 
 def test_remove_overlap_empty():
