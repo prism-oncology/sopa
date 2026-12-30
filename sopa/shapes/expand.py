@@ -108,9 +108,7 @@ def voronoi_frames(
     limit = _get_limit(objects, clip)
 
     # Compute Voronoi polygons
-    voronoi = shapely.voronoi_polygons(shapely.GeometryCollection(objects.values), extend_to=limit)
-    # Get individual polygons out of the collection
-    polygons = gpd.GeoSeries(shapely.make_valid(shapely.get_parts(voronoi)), crs=geometry.crs)
+    polygons = gpd.GeoSeries(shapely.make_valid(_voronoi_cells(objects, limit)), crs=geometry.crs)
 
     # temporary fix for libgeos/geos#1062
     if not (polygons.geom_type == "Polygon").all():
@@ -135,6 +133,27 @@ def voronoi_frames(
         polygons.iloc[to_be_clipped] = polygons.iloc[to_be_clipped].intersection(limit)
 
     return polygons
+
+
+def _voronoi_cells(objects: gpd.GeoSeries, limit: shapely.Geometry | None) -> np.ndarray:
+    """
+    GEOS clips the outer Voronoi cells, which sometimes returns the complement of the cell
+    (see https://github.com/libgeos/geos/issues/1040). To avoid this, we add four distant points:
+    the cells of the objects are then never clipped, and only the cells of these points are.
+    """
+    if objects.is_empty.all():
+        return np.array([])
+
+    xmin, ymin, xmax, ymax = shapely.total_bounds([*objects.values, limit])
+    x, y, distance = (xmin + xmax) / 2, (ymin + ymax) / 2, 5 * max(xmax - xmin, ymax - ymin)
+    distant_points = shapely.MultiPoint([(x - distance, y), (x + distance, y), (x, y - distance), (x, y + distance)])
+
+    voronoi = shapely.voronoi_polygons(shapely.GeometryCollection([*objects.values, distant_points]))
+    cells = shapely.get_parts(voronoi)
+
+    # the cells of the distant points are the ones on the border of the diagram
+    diagram = shapely.box(*shapely.total_bounds(cells))
+    return cells[shapely.contains_properly(diagram, shapely.envelope(cells))]
 
 
 def _union_with_fallback(arr):
