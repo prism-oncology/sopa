@@ -49,7 +49,7 @@ class Settings:
                 log.warning(
                     "Running without parallelization backend can be slow. "
                     "Consider using a backend, e.g. via `sopa.settings.parallelization_backend = 'dask'`, "
-                    "or `export SOPA_PARALLELIZATION_BACKEND=dask`."
+                    "or `export SOPA_PARALLELIZATION_BACKEND=dask`. You can also use Nextflow (see https://nf-co.re/sopa/)."
                 )
             return [f() for f in tqdm(functions)]
 
